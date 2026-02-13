@@ -1,151 +1,179 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mission-Control 🚀</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: 'Segoe UI', system-ui, sans-serif;
-            background: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
-            color: #fff;
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            padding: 2rem;
-        }
-        
-        .container {
-            background: rgba(255, 255, 255, 0.05);
-            backdrop-filter: blur(10px);
-            border-radius: 20px;
-            padding: 3rem;
-            max-width: 600px;
-            text-align: center;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
-        }
-        
-        h1 {
-            font-size: 2.5rem;
-            margin-bottom: 1rem;
-            background: linear-gradient(45deg, #00d4ff, #7b2cbf);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        
-        .success-badge {
-            display: inline-block;
-            padding: 0.75rem 2rem;
-            background: linear-gradient(45deg, #00d4ff, #00ff88);
-            border-radius: 50px;
-            color: #0f0c29;
-            font-weight: 700;
-            font-size: 1.1rem;
-            margin: 1rem 0;
-            animation: pulse 2s infinite;
-        }
-        
-        @keyframes pulse {
-            0%, 100% { transform: scale(1); box-shadow: 0 0 20px rgba(0, 212, 255, 0.4); }
-            50% { transform: scale(1.05); box-shadow: 0 0 40px rgba(0, 212, 255, 0.6); }
-        }
-        
-        .lobster {
-            font-size: 5rem;
-            margin: 1.5rem 0;
-            animation: wave 2s ease-in-out infinite;
-            display: inline-block;
-            filter: drop-shadow(0 0 20px rgba(0, 212, 255, 0.5));
-        }
-        
-        @keyframes wave {
-            0%, 100% { transform: rotate(0deg); }
-            25% { transform: rotate(-15deg); }
-            75% { transform: rotate(15deg); }
-        }
-        
-        .connection-status {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 0.5rem;
-            margin: 1.5rem 0;
-            padding: 1rem;
-            background: rgba(0, 255, 136, 0.1);
-            border: 1px solid rgba(0, 255, 136, 0.3);
-            border-radius: 10px;
-        }
-        
-        .connection-status .dot {
-            width: 12px;
-            height: 12px;
-            background: #00ff88;
-            border-radius: 50%;
-            animation: blink 1s infinite;
-        }
-        
-        @keyframes blink {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.5; }
-        }
-        
-        .timestamp {
-            margin-top: 2rem;
-            padding-top: 2rem;
-            border-top: 1px solid rgba(255,255,255,0.1);
-            color: rgba(255,255,255,0.5);
-            font-size: 0.9rem;
-        }
-        
-        .commander {
-            font-size: 0.85rem;
-            color: rgba(255,255,255,0.6);
-            margin-top: 0.5rem;
-        }
-    </style>
+    <title>🚀 Mission-Control Kanban</title>
+    <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="container">
-        <h1>🚀 Mission-Control</h1>
-        
-        <div class="success-badge">✅ Volume-Mount Test erfolgreich!</div>
-        
-        <div class="lobster">🦞</div>
-        
-        <p>Gateway ↔ Mission-Control Verbindung steht</p>
-        
-        <div class="connection-status">
-            <div class="dot"></div>
-            <span>Live Connection Established</span>
+    <!-- Header -->
+    <header class="header">
+        <div class="header-left">
+            <h1>🚀 Mission-Control</h1>
+            <span class="subtitle">Agent Task Management</span>
         </div>
-        
-        <div class="timestamp">
-            <p>Zuletzt aktualisiert: <span id="timestamp"></span></p>
+        <div class="header-center" id="workingOnBanner">
+            <!-- Dynamic "Currently Working On" banner -->
         </div>
-        
-        <div class="commander">
-            <p>Willkommen an Bord, Commander gruuf!</p>
+        <div class="header-right">
+            <button class="btn btn-primary" onclick="openNewTaskModal()">+ New Task</button>
+            <button class="btn btn-secondary" onclick="openStatsModal()">📊 Stats</button>
+            <div class="filter-group">
+                <select id="agentFilter" onchange="applyFilters()">
+                    <option value="">All Agents</option>
+                </select>
+                <select id="priorityFilter" onchange="applyFilters()">
+                    <option value="">All Priorities</option>
+                    <option value="1">🔴 Critical</option>
+                    <option value="2">🟠 High</option>
+                    <option value="3">🟡 Medium</option>
+                    <option value="4">🟢 Low</option>
+                    <option value="5">⚪ Trivial</option>
+                </select>
+            </div>
+        </div>
+    </header>
+
+    <!-- Kanban Board -->
+    <div class="kanban-container">
+        <div class="kanban-column" data-status="backlog">
+            <div class="column-header">
+                <h2>📋 Backlog</h2>
+                <span class="task-count" id="count-backlog">0</span>
+            </div>
+            <div class="column-content" id="column-backlog">
+                <!-- Tasks will be inserted here -->
+            </div>
+        </div>
+
+        <div class="kanban-column" data-status="todo">
+            <div class="column-header">
+                <h2>📌 To Do</h2>
+                <span class="task-count" id="count-todo">0</span>
+            </div>
+            <div class="column-content" id="column-todo">
+                <!-- Tasks will be inserted here -->
+            </div>
+        </div>
+
+        <div class="kanban-column" data-status="in_progress">
+            <div class="column-header">
+                <h2>⚡ In Progress</h2>
+                <span class="task-count" id="count-in_progress">0</span>
+            </div>
+            <div class="column-content" id="column-in_progress">
+                <!-- Tasks will be inserted here -->
+            </div>
+        </div>
+
+        <div class="kanban-column" data-status="review">
+            <div class="column-header">
+                <h2>👁️ Review</h2>
+                <span class="task-count" id="count-review">0</span>
+            </div>
+            <div class="column-content" id="column-review">
+                <!-- Tasks will be inserted here -->
+            </div>
+        </div>
+
+        <div class="kanban-column" data-status="done">
+            <div class="column-header">
+                <h2>✅ Done</h2>
+                <span class="task-count" id="count-done">0</span>
+            </div>
+            <div class="column-content" id="column-done">
+                <!-- Tasks will be inserted here -->
+            </div>
         </div>
     </div>
-    
-    <script>
-        document.getElementById('timestamp').textContent = new Date().toLocaleString('de-DE', {
-            weekday: 'long',
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit'
-        });
-    </script>
+
+    <!-- New Task Modal -->
+    <div id="newTaskModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Create New Task</h2>
+                <span class="close" onclick="closeNewTaskModal()">&times;</span>
+            </div>
+            <form id="newTaskForm" onsubmit="createTask(event)">
+                <div class="form-group">
+                    <label for="taskTitle">Title *</label>
+                    <input type="text" id="taskTitle" required>
+                </div>
+                <div class="form-group">
+                    <label for="taskDescription">Description</label>
+                    <textarea id="taskDescription" rows="4"></textarea>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="taskAgent">Assign to</label>
+                        <select id="taskAgent">
+                            <option value="">Unassigned</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="taskPriority">Priority</label>
+                        <select id="taskPriority">
+                            <option value="1">🔴 Critical</option>
+                            <option value="2" selected>🟠 High</option>
+                            <option value="3">🟡 Medium</option>
+                            <option value="4">🟢 Low</option>
+                            <option value="5">⚪ Trivial</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="taskStatus">Initial Status</label>
+                        <select id="taskStatus">
+                            <option value="backlog" selected>Backlog</option>
+                            <option value="todo">To Do</option>
+                            <option value="in_progress">In Progress</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="taskDueDate">Due Date</label>
+                        <input type="datetime-local" id="taskDueDate">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="taskTags">Tags (comma-separated)</label>
+                    <input type="text" id="taskTags" placeholder="feature, bug, urgent">
+                </div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeNewTaskModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Create Task</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Stats Modal -->
+    <div id="statsModal" class="modal">
+        <div class="modal-content modal-large">
+            <div class="modal-header">
+                <h2>📊 Mission-Control Stats</h2>
+                <span class="close" onclick="closeStatsModal()">&times;</span>
+            </div>
+            <div id="statsContent">
+                <!-- Stats will be loaded here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Task Detail Modal -->
+    <div id="taskDetailModal" class="modal">
+        <div class="modal-content modal-large">
+            <div class="modal-header">
+                <h2 id="taskDetailTitle">Task Details</h2>
+                <span class="close" onclick="closeTaskDetailModal()">&times;</span>
+            </div>
+            <div id="taskDetailContent">
+                <!-- Task details will be loaded here -->
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
 </body>
 </html>
