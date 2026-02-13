@@ -13,6 +13,10 @@ venv/
 .env
 *.env.local
 
+# Himalaya email config (contains credentials)
+.config/himalaya/config.toml
+**/himalaya/config.toml
+
 # Logs
 logs/
 *.log

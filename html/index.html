@@ -3,177 +3,80 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>🚀 Mission-Control Kanban</title>
+    <title>Mission Control - Dashboard</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <!-- Header -->
-    <header class="header">
-        <div class="header-left">
-            <h1>🚀 Mission-Control</h1>
-            <span class="subtitle">Agent Task Management</span>
+    <!-- Navigation Sidebar -->
+    <nav class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <h2>🎯 Mission Control</h2>
+            <button class="sidebar-toggle" id="sidebarToggle">☰</button>
         </div>
-        <div class="header-center" id="workingOnBanner">
-            <!-- Dynamic "Currently Working On" banner -->
+        
+        <div class="sidebar-nav">
+            <a href="#" class="nav-item active" data-view="dashboard">
+                <span class="nav-icon">📊</span>
+                <span class="nav-label">Dashboard</span>
+            </a>
+            <a href="#" class="nav-item" data-view="lobsymail">
+                <span class="nav-icon">📧</span>
+                <span class="nav-label">LobsyMail</span>
+            </a>
         </div>
-        <div class="header-right">
-            <button class="btn btn-primary" onclick="openNewTaskModal()">+ New Task</button>
-            <button class="btn btn-secondary" onclick="openStatsModal()">📊 Stats</button>
-            <div class="filter-group">
-                <select id="agentFilter" onchange="applyFilters()">
-                    <option value="">All Agents</option>
-                </select>
-                <select id="priorityFilter" onchange="applyFilters()">
-                    <option value="">All Priorities</option>
-                    <option value="1">🔴 Critical</option>
-                    <option value="2">🟠 High</option>
-                    <option value="3">🟡 Medium</option>
-                    <option value="4">🟢 Low</option>
-                    <option value="5">⚪ Trivial</option>
-                </select>
-            </div>
+        
+        <div class="sidebar-footer">
+            <a href="http://192.168.178.23:18789/" target="_blank" class="openclaw-link">
+                <span class="nav-icon">🔧</span>
+                <span class="nav-label">OpenClaw Dashboard</span>
+            </a>
         </div>
-    </header>
+    </nav>
 
-    <!-- Kanban Board -->
-    <div class="kanban-container">
-        <div class="kanban-column" data-status="backlog">
-            <div class="column-header">
-                <h2>📋 Backlog</h2>
-                <span class="task-count" id="count-backlog">0</span>
-            </div>
-            <div class="column-content" id="column-backlog">
-                <!-- Tasks will be inserted here -->
-            </div>
-        </div>
+    <!-- Main Content Area -->
+    <div class="main-content" id="mainContent">
+        <!-- Dashboard View -->
+        <div class="view-container" id="dashboardView">
+            <header>
+                <h1>🤖 Agent Activity Dashboard</h1>
+                <p class="subtitle">Real-time task tracking for Gruuf agents</p>
+            </header>
 
-        <div class="kanban-column" data-status="todo">
-            <div class="column-header">
-                <h2>📌 To Do</h2>
-                <span class="task-count" id="count-todo">0</span>
+            <div class="kanban-board" id="kanbanBoard">
+                <!-- Columns will be dynamically generated -->
             </div>
-            <div class="column-content" id="column-todo">
-                <!-- Tasks will be inserted here -->
-            </div>
+
+            <footer>
+                <p>Last updated: <span id="lastUpdate"></span></p>
+            </footer>
         </div>
 
-        <div class="kanban-column" data-status="in_progress">
-            <div class="column-header">
-                <h2>⚡ In Progress</h2>
-                <span class="task-count" id="count-in_progress">0</span>
-            </div>
-            <div class="column-content" id="column-in_progress">
-                <!-- Tasks will be inserted here -->
-            </div>
-        </div>
+        <!-- LobsyMail View -->
+        <div class="view-container hidden" id="lobsymailView">
+            <header>
+                <h1>📧 LobsyMail</h1>
+                <p class="subtitle">lobsy@gruuf.de</p>
+                <button class="refresh-btn" id="refreshEmails">🔄 Refresh</button>
+            </header>
 
-        <div class="kanban-column" data-status="review">
-            <div class="column-header">
-                <h2>👁️ Review</h2>
-                <span class="task-count" id="count-review">0</span>
-            </div>
-            <div class="column-content" id="column-review">
-                <!-- Tasks will be inserted here -->
-            </div>
-        </div>
+            <div class="email-container">
+                <!-- Email List (left side) -->
+                <div class="email-list" id="emailList">
+                    <div class="loading">Loading emails...</div>
+                </div>
 
-        <div class="kanban-column" data-status="done">
-            <div class="column-header">
-                <h2>✅ Done</h2>
-                <span class="task-count" id="count-done">0</span>
-            </div>
-            <div class="column-content" id="column-done">
-                <!-- Tasks will be inserted here -->
+                <!-- Email Detail (right side) -->
+                <div class="email-detail" id="emailDetail">
+                    <div class="email-placeholder">
+                        Select an email to view its contents
+                    </div>
+                </div>
             </div>
         </div>
     </div>
 
-    <!-- New Task Modal -->
-    <div id="newTaskModal" class="modal">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h2>Create New Task</h2>
-                <span class="close" onclick="closeNewTaskModal()">&times;</span>
-            </div>
-            <form id="newTaskForm" onsubmit="createTask(event)">
-                <div class="form-group">
-                    <label for="taskTitle">Title *</label>
-                    <input type="text" id="taskTitle" required>
-                </div>
-                <div class="form-group">
-                    <label for="taskDescription">Description</label>
-                    <textarea id="taskDescription" rows="4"></textarea>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="taskAgent">Assign to</label>
-                        <select id="taskAgent">
-                            <option value="">Unassigned</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="taskPriority">Priority</label>
-                        <select id="taskPriority">
-                            <option value="1">🔴 Critical</option>
-                            <option value="2" selected>🟠 High</option>
-                            <option value="3">🟡 Medium</option>
-                            <option value="4">🟢 Low</option>
-                            <option value="5">⚪ Trivial</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="taskStatus">Initial Status</label>
-                        <select id="taskStatus">
-                            <option value="backlog" selected>Backlog</option>
-                            <option value="todo">To Do</option>
-                            <option value="in_progress">In Progress</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="taskDueDate">Due Date</label>
-                        <input type="datetime-local" id="taskDueDate">
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label for="taskTags">Tags (comma-separated)</label>
-                    <input type="text" id="taskTags" placeholder="feature, bug, urgent">
-                </div>
-                <div class="form-actions">
-                    <button type="button" class="btn btn-secondary" onclick="closeNewTaskModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Create Task</button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <!-- Stats Modal -->
-    <div id="statsModal" class="modal">
-        <div class="modal-content modal-large">
-            <div class="modal-header">
-                <h2>📊 Mission-Control Stats</h2>
-                <span class="close" onclick="closeStatsModal()">&times;</span>
-            </div>
-            <div id="statsContent">
-                <!-- Stats will be loaded here -->
-            </div>
-        </div>
-    </div>
-
-    <!-- Task Detail Modal -->
-    <div id="taskDetailModal" class="modal">
-        <div class="modal-content modal-large">
-            <div class="modal-header">
-                <h2 id="taskDetailTitle">Task Details</h2>
-                <span class="close" onclick="closeTaskDetailModal()">&times;</span>
-            </div>
-            <div id="taskDetailContent">
-                <!-- Task details will be loaded here -->
-            </div>
-        </div>
-    </div>
-
-    <script src="app.js"></script>
+    <script src="data.js"></script>
+    <script src="script.js"></script>
+    <script src="email.js"></script>
 </body>
 </html>

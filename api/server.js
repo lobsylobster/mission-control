@@ -1,6 +1,10 @@
 const express = require('express');
 const { Pool } = require('pg');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
 require('dotenv').config();
+
+const execFileAsync = promisify(execFile);
 
 const app = express();
 app.use(express.json());
@@ -17,6 +21,11 @@ const pool = new Pool({
   user: process.env.DB_USER || 'lobsy_user',
   password: process.env.DB_PASSWORD || 'L0bsyUser4u!',
 });
+
+// Himalaya CLI path
+const HIMALAYA_BIN = process.env.HIMALAYA_BIN || `${process.env.HOME}/.local/bin/himalaya`;
+
+// ===== TASK API =====
 
 // GET all tasks
 app.get('/api/tasks', async (req, res) => {
@@ -80,6 +89,113 @@ app.get('/api/agents', async (req, res) => {
     res.json(result.rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// ===== EMAIL API =====
+
+// GET email list
+app.get('/api/emails', async (req, res) => {
+  try {
+    const { stdout } = await execFileAsync(HIMALAYA_BIN, [
+      'envelope', 
+      'list',
+      '--output', 'json',
+      '--max-width', '9999'
+    ], {
+      env: {
+        ...process.env,
+        HOME: process.env.HOME
+      },
+      maxBuffer: 10 * 1024 * 1024 // 10MB buffer
+    });
+    
+    const emails = JSON.parse(stdout);
+    
+    // Transform Himalaya format to our format
+    const transformedEmails = emails.map(email => ({
+      id: email.id,
+      from: email.from || 'Unknown',
+      subject: email.subject || '(no subject)',
+      date: email.date || new Date().toISOString(),
+      flags: email.flags || []
+    }));
+    
+    res.json({ emails: transformedEmails });
+  } catch (err) {
+    console.error('Himalaya list error:', err);
+    res.status(500).json({ 
+      error: 'Failed to fetch emails',
+      details: err.message 
+    });
+  }
+});
+
+// GET single email
+app.get('/api/emails/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    const { stdout } = await execFileAsync(HIMALAYA_BIN, [
+      'message',
+      'read',
+      id,
+      '--output', 'json'
+    ], {
+      env: {
+        ...process.env,
+        HOME: process.env.HOME
+      },
+      maxBuffer: 10 * 1024 * 1024 // 10MB buffer
+    });
+    
+    // Himalaya returns the email as a plain text string, not JSON
+    const rawEmail = JSON.parse(stdout);
+    
+    // Parse the email headers and body
+    const lines = rawEmail.split('\n');
+    let from = '';
+    let to = '';
+    let cc = '';
+    let subject = '';
+    let bodyStart = 0;
+    
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (line.startsWith('From: ')) {
+        from = line.substring(6);
+      } else if (line.startsWith('To: ')) {
+        to = line.substring(4);
+      } else if (line.startsWith('Cc: ')) {
+        cc = line.substring(4);
+      } else if (line.startsWith('Subject: ')) {
+        subject = line.substring(9);
+      } else if (line.trim() === '') {
+        // Empty line marks end of headers
+        bodyStart = i + 1;
+        break;
+      }
+    }
+    
+    const body = lines.slice(bodyStart).join('\n').trim();
+    
+    const email = {
+      id: id,
+      from: from || 'Unknown',
+      to: to || '',
+      cc: cc || '',
+      subject: subject || '(no subject)',
+      date: new Date().toISOString(), // We don't have date in the raw format
+      body: body
+    };
+    
+    res.json(email);
+  } catch (err) {
+    console.error('Himalaya read error:', err);
+    res.status(500).json({ 
+      error: 'Failed to fetch email',
+      details: err.message 
+    });
   }
 });
 
