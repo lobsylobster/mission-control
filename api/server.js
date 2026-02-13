@@ -1,203 +1,290 @@
 const express = require('express');
-const { Pool } = require('pg');
-const { execFile } = require('child_process');
-const { promisify } = require('util');
-require('dotenv').config();
-
-const execFileAsync = promisify(execFile);
+const cors = require('cors');
+const Imap = require('node-imap');
+const { simpleParser } = require('mailparser');
+const crypto = require('crypto');
+const fs = require('fs');
+const db = require('./db');
 
 const app = express();
+const PORT = process.env.PORT || 3000;
+
+// Load encryption key
+let ENCRYPTION_KEY;
+try {
+  const envEncryption = fs.readFileSync('.env.encryption', 'utf8');
+  ENCRYPTION_KEY = envEncryption.match(/ENCRYPTION_KEY=(.+)/)[1];
+} catch (error) {
+  console.error('❌ Failed to load encryption key:', error.message);
+  process.exit(1);
+}
+
+// Middleware
+app.use(cors());
 app.use(express.json());
-app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept');
-  next();
-});
 
-const pool = new Pool({
-  host: process.env.DB_HOST || '192.168.178.23',
-  port: process.env.DB_PORT || 49158,
-  database: process.env.DB_NAME || 'missioncontrol',
-  user: process.env.DB_USER || 'lobsy_user',
-  password: process.env.DB_PASSWORD || 'L0bsyUser4u!',
-});
+// ===== ENCRYPTION HELPERS =====
 
-// Himalaya CLI path
-const HIMALAYA_BIN = process.env.HIMALAYA_BIN || `${process.env.HOME}/.local/bin/himalaya`;
+function decryptPassword(encryptedData) {
+  const key = Buffer.from(ENCRYPTION_KEY, 'hex');
+  const parts = encryptedData.split(':');
+  const iv = Buffer.from(parts[0], 'hex');
+  const encrypted = parts[1];
+  
+  const decipher = crypto.createDecipheriv('aes-256-cbc', key, iv);
+  
+  let decrypted = decipher.update(encrypted, 'hex', 'utf8');
+  decrypted += decipher.final('utf8');
+  
+  return decrypted;
+}
 
-// ===== TASK API =====
-
-// GET all tasks
-app.get('/api/tasks', async (req, res) => {
-  try {
-    const { status, agent_id, priority } = req.query;
-    let query = 'SELECT * FROM tasks WHERE 1=1';
-    const params = [];
-    if (status) {
-      query += ' AND status = $' + (params.length + 1);
-      params.push(status);
-    }
-    if (agent_id) {
-      query += ' AND agent_id = $' + (params.length + 1);
-      params.push(agent_id);
-    }
-    if (priority) {
-      query += ' AND priority = $' + (params.length + 1);
-      params.push(priority);
-    }
-    query += ' ORDER BY created_at DESC';
-    const result = await pool.query(query, params);
-    res.json(result.rows);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+async function getEmailCredentials(emailAddress) {
+  const result = await db.query(
+    'SELECT * FROM email_credentials WHERE email_address = $1',
+    [emailAddress]
+  );
+  
+  if (result.rows.length === 0) {
+    throw new Error('Email credentials not found');
   }
-});
+  
+  const creds = result.rows[0];
+  
+  return {
+    email: creds.email_address,
+    password: decryptPassword(creds.encrypted_password),
+    imap_host: creds.imap_host,
+    imap_port: creds.imap_port,
+    imap_secure: creds.imap_secure,
+    smtp_host: creds.smtp_host,
+    smtp_port: creds.smtp_port,
+    smtp_secure: creds.smtp_secure
+  };
+}
 
-// POST new task
-app.post('/api/tasks', async (req, res) => {
-  try {
-    const { title, description, agent_id, priority, tags } = req.body;
-    const result = await pool.query(
-      'INSERT INTO tasks (title, description, agent_id, priority, tags) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-      [title, description || '', agent_id || 'unassigned', priority || 'medium', JSON.stringify(tags || [])]
-    );
-    res.status(201).json(result.rows[0]);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+// ===== IMAP HELPERS =====
 
-// PATCH task status
-app.patch('/api/tasks/:id/status', async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { status } = req.body;
-    const result = await pool.query(
-      'UPDATE tasks SET status = $1 WHERE task_id = $2 RETURNING *',
-      [status, id]
-    );
-    res.json(result.rows[0]);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+function createImapConnection(credentials) {
+  return new Imap({
+    user: credentials.email,
+    password: credentials.password,
+    host: credentials.imap_host,
+    port: credentials.imap_port,
+    tls: credentials.imap_secure,
+    tlsOptions: { rejectUnauthorized: false }
+  });
+}
 
-// GET agents
-app.get('/api/agents', async (req, res) => {
-  try {
-    const result = await pool.query('SELECT * FROM agents');
-    res.json(result.rows);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// ===== EMAIL API =====
-
-// GET email list
-app.get('/api/emails', async (req, res) => {
-  try {
-    const { stdout } = await execFileAsync(HIMALAYA_BIN, [
-      'envelope', 
-      'list',
-      '--output', 'json',
-      '--max-width', '9999'
-    ], {
-      env: {
-        ...process.env,
-        HOME: process.env.HOME
-      },
-      maxBuffer: 10 * 1024 * 1024 // 10MB buffer
+function openInbox(imap) {
+  return new Promise((resolve, reject) => {
+    imap.openBox('INBOX', true, (err, box) => {
+      if (err) reject(err);
+      else resolve(box);
     });
-    
-    const emails = JSON.parse(stdout);
-    
-    // Transform Himalaya format to our format
-    const transformedEmails = emails.map(email => ({
-      id: email.id,
-      from: email.from || 'Unknown',
-      subject: email.subject || '(no subject)',
-      date: email.date || new Date().toISOString(),
-      flags: email.flags || []
-    }));
-    
-    res.json({ emails: transformedEmails });
-  } catch (err) {
-    console.error('Himalaya list error:', err);
-    res.status(500).json({ 
-      error: 'Failed to fetch emails',
-      details: err.message 
-    });
-  }
-});
+  });
+}
 
-// GET single email
-app.get('/api/emails/:id', async (req, res) => {
-  try {
-    const { id } = req.params;
-    
-    const { stdout } = await execFileAsync(HIMALAYA_BIN, [
-      'message',
-      'read',
-      id,
-      '--output', 'json'
-    ], {
-      env: {
-        ...process.env,
-        HOME: process.env.HOME
-      },
-      maxBuffer: 10 * 1024 * 1024 // 10MB buffer
-    });
-    
-    // Himalaya returns the email as a plain text string, not JSON
-    const rawEmail = JSON.parse(stdout);
-    
-    // Parse the email headers and body
-    const lines = rawEmail.split('\n');
-    let from = '';
-    let to = '';
-    let cc = '';
-    let subject = '';
-    let bodyStart = 0;
-    
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (line.startsWith('From: ')) {
-        from = line.substring(6);
-      } else if (line.startsWith('To: ')) {
-        to = line.substring(4);
-      } else if (line.startsWith('Cc: ')) {
-        cc = line.substring(4);
-      } else if (line.startsWith('Subject: ')) {
-        subject = line.substring(9);
-      } else if (line.trim() === '') {
-        // Empty line marks end of headers
-        bodyStart = i + 1;
-        break;
+function fetchEmails(imap, limit = 50) {
+  return new Promise((resolve, reject) => {
+    imap.search(['ALL'], (err, results) => {
+      if (err) {
+        reject(err);
+        return;
       }
-    }
+      
+      if (!results || results.length === 0) {
+        resolve([]);
+        return;
+      }
+      
+      // Get last N emails
+      const emailIds = results.slice(-limit);
+      
+      const fetch = imap.fetch(emailIds, {
+        bodies: 'HEADER.FIELDS (FROM TO SUBJECT DATE)',
+        struct: true
+      });
+      
+      const emails = [];
+      
+      fetch.on('message', (msg, seqno) => {
+        let header = '';
+        let uid = null;
+        
+        msg.on('body', (stream) => {
+          stream.on('data', (chunk) => {
+            header += chunk.toString('utf8');
+          });
+        });
+        
+        msg.once('attributes', (attrs) => {
+          uid = attrs.uid;
+        });
+        
+        msg.once('end', () => {
+          const parsed = Imap.parseHeader(header);
+          emails.push({
+            id: uid,
+            seqno: seqno,
+            from: parsed.from ? parsed.from[0] : '',
+            to: parsed.to ? parsed.to[0] : '',
+            subject: parsed.subject ? parsed.subject[0] : '',
+            date: parsed.date ? parsed.date[0] : ''
+          });
+        });
+      });
+      
+      fetch.once('error', reject);
+      
+      fetch.once('end', () => {
+        resolve(emails.sort((a, b) => b.id - a.id));
+      });
+    });
+  });
+}
+
+function fetchEmailById(imap, uid) {
+  return new Promise((resolve, reject) => {
+    const fetch = imap.fetch([uid], {
+      bodies: '',
+      struct: true
+    });
     
-    const body = lines.slice(bodyStart).join('\n').trim();
+    let emailData = '';
     
-    const email = {
-      id: id,
-      from: from || 'Unknown',
-      to: to || '',
-      cc: cc || '',
-      subject: subject || '(no subject)',
-      date: new Date().toISOString(), // We don't have date in the raw format
-      body: body
-    };
+    fetch.on('message', (msg) => {
+      msg.on('body', (stream) => {
+        stream.on('data', (chunk) => {
+          emailData += chunk.toString('utf8');
+        });
+      });
+      
+      msg.once('end', async () => {
+        try {
+          const parsed = await simpleParser(emailData);
+          resolve({
+            id: uid,
+            from: parsed.from?.text || '',
+            to: parsed.to?.text || '',
+            subject: parsed.subject || '',
+            date: parsed.date || '',
+            text: parsed.text || '',
+            html: parsed.html || '',
+            headers: parsed.headers
+          });
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
     
-    res.json(email);
-  } catch (err) {
-    console.error('Himalaya read error:', err);
+    fetch.once('error', reject);
+  });
+}
+
+// ===== API ENDPOINTS =====
+
+// GET /api/emails - List emails
+app.get('/api/emails', async (req, res) => {
+  let imap;
+  
+  try {
+    console.log('Fetching emails...');
+    
+    const credentials = await getEmailCredentials('lobsy@gruuf.de');
+    imap = createImapConnection(credentials);
+    
+    imap.once('ready', async () => {
+      try {
+        await openInbox(imap);
+        const emails = await fetchEmails(imap, 50);
+        
+        imap.end();
+        res.json(emails);
+      } catch (error) {
+        console.error('Error fetching emails:', error);
+        imap.end();
+        res.status(500).json({ 
+          error: 'Failed to fetch emails', 
+          details: error.message 
+        });
+      }
+    });
+    
+    imap.once('error', (err) => {
+      console.error('IMAP connection error:', err);
+      res.status(500).json({ 
+        error: 'IMAP connection failed', 
+        details: err.message 
+      });
+    });
+    
+    imap.connect();
+  } catch (error) {
+    console.error('Error:', error);
+    if (imap) imap.end();
     res.status(500).json({ 
-      error: 'Failed to fetch email',
-      details: err.message 
+      error: 'Failed to connect to email server', 
+      details: error.message 
     });
   }
 });
 
-const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => console.log(`API running on port ${PORT}`));
+// GET /api/emails/:id - Get single email
+app.get('/api/emails/:id', async (req, res) => {
+  let imap;
+  
+  try {
+    const emailId = parseInt(req.params.id);
+    console.log('Fetching email:', emailId);
+    
+    const credentials = await getEmailCredentials('lobsy@gruuf.de');
+    imap = createImapConnection(credentials);
+    
+    imap.once('ready', async () => {
+      try {
+        await openInbox(imap);
+        const email = await fetchEmailById(imap, emailId);
+        
+        imap.end();
+        res.json(email);
+      } catch (error) {
+        console.error('Error fetching email:', error);
+        imap.end();
+        res.status(500).json({ 
+          error: 'Failed to fetch email', 
+          details: error.message 
+        });
+      }
+    });
+    
+    imap.once('error', (err) => {
+      console.error('IMAP connection error:', err);
+      res.status(500).json({ 
+        error: 'IMAP connection failed', 
+        details: err.message 
+      });
+    });
+    
+    imap.connect();
+  } catch (error) {
+    console.error('Error:', error);
+    if (imap) imap.end();
+    res.status(500).json({ 
+      error: 'Failed to connect to email server', 
+      details: error.message 
+    });
+  }
+});
+
+// Health check endpoint
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+app.listen(PORT, () => {
+  console.log(`Mission Control API server running on port ${PORT}`);
+  console.log(`Email endpoints available at /api/emails`);
+  console.log(`Using encrypted IMAP credentials from database`);
+});

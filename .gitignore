@@ -38,3 +38,7 @@ Thumbs.db
 # Build
 dist/
 build/
+-e 
+# Email encryption key
+.env.encryption
+api/.env.encryption
